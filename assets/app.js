@@ -119,6 +119,7 @@
     $("hero-sub").textContent = `${num(t.starts)} starts ÷ ${num(t.unique_viewers)} unique viewers`;
 
     renderDaily(overview.series);
+    renderCapture(overview.series, t);
     renderTiles(t);
     renderFunnel(funnel);
     renderLeft(funnel.pages_left);
@@ -156,6 +157,53 @@
             label: (c) => {
               const d = series[c.dataIndex];
               return d.start_rate == null ? "No viewers" : `${pct(d.start_rate)}  (${num(d.starts)} of ${num(d.unique_viewers)})`;
+            } } },
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkip: true } },
+          y: { beginAtZero: true, grid: { color: grid }, border: { display: false },
+               ticks: { color: ink, callback: (v) => v + "%" } },
+        },
+      },
+    }));
+  }
+
+  function renderCapture(series, t) {
+    const canvas = $("capture");
+    if (!series.length || series[0].captures === undefined) {   // bundle pulled before captures were added
+      $("capture-sub").textContent = "Captures (email + phone opt-ins) ÷ starts per day. This chart fills in after the next data pull.";
+      $("capture-table").innerHTML = "";
+      canvas.setAttribute("aria-label", "Daily captures per start: not in this data pull yet.");
+      return;
+    }
+    $("capture-sub").textContent = `Captures (email + phone opt-ins) ÷ starts per day. Days with no starts are left as gaps. Whole range: ${pct(t.capture_rate)} (${num(t.captures)} captures ÷ ${num(t.starts)} starts).`;
+    const valid = series.filter((d) => d.capture_rate != null);
+    canvas.setAttribute("aria-label", valid.length
+      ? `Daily captures per start. ${valid.length} days with starts; range ${pct(Math.min(...valid.map((d) => d.capture_rate)))} to ${pct(Math.max(...valid.map((d) => d.capture_rate)))}.`
+      : "Daily captures per start: no days with starts in this range.");
+    $("capture-table").innerHTML = table([
+      { h: "Day", f: (r) => esc(fmtDay(r.day)) },
+      { h: "Starts", n: 1, f: (r) => num(r.starts) },
+      { h: "Captures", n: 1, f: (r) => num(r.captures) },
+      { h: "Captures per start", n: 1, f: (r) => pct(r.capture_rate) },
+    ], series);
+    if (!window.Chart) return;
+    const accent = css("--accent"), grid = css("--grid"), ink = css("--text-secondary"), surf = css("--surface-1");
+    state.charts.push(new Chart(canvas, {
+      type: "line",
+      data: { labels: series.map((d) => fmtDay(d.day)), datasets: [{ label: "Captures per start",
+        data: series.map((d) => (d.capture_rate == null ? null : d.capture_rate * 100)),
+        borderColor: accent, backgroundColor: accent, borderWidth: 2,
+        pointRadius: 4, pointHoverRadius: 6, pointBorderColor: surf, pointBorderWidth: 2, spanGaps: false, tension: 0 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: {
+            label: (c) => {
+              const d = series[c.dataIndex];
+              return d.capture_rate == null ? "No starts" : `${pct(d.capture_rate)}  (${num(d.captures)} of ${num(d.starts)} starts)`;
             } } },
         },
         scales: {

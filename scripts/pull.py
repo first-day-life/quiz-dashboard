@@ -128,6 +128,11 @@ def rate(n, d):
 
 # --------------------------------------------------------------------------- reshape
 
+def captures(d):
+    """Quiz captures = email opt-ins + phone opt-ins."""
+    return (d.get("email_opt_ins") or 0) + (d.get("phone_opt_ins") or 0)
+
+
 def shape_overview(ov):
     t = ov.get("totals", {})
     series = []
@@ -139,7 +144,9 @@ def shape_overview(ov):
             "unique_viewers": uv,
             "starts": d.get("starts", 0),
             "completions": d.get("completions", 0),
+            "captures": captures(d),
             "start_rate": rate(d.get("starts", 0), uv),
+            "capture_rate": rate(captures(d), d.get("starts", 0)),
         })
     rev = t.get("revenue") or {}
     med = t.get("median_time_to_complete_ms")
@@ -157,6 +164,8 @@ def shape_overview(ov):
     totals["start_rate"] = rate(totals["starts"], totals["unique_viewers"])
     totals["view_start_rate"] = rate(totals["starts"], totals["views"])
     totals["completion_rate"] = rate(totals["completions"], totals["starts"])
+    totals["captures"] = totals["email_opt_ins"] + totals["phone_opt_ins"]
+    totals["capture_rate"] = rate(totals["captures"], totals["starts"])
     return {"totals": totals, "series": series}
 
 
