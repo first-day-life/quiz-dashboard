@@ -144,6 +144,7 @@ def shape_overview(ov):
             "unique_viewers": uv,
             "starts": d.get("starts", 0),
             "completions": d.get("completions", 0),
+            "email_opt_ins": d.get("email_opt_ins") or 0,
             "captures": captures(d),
             "start_rate": rate(d.get("starts", 0), uv),
             "capture_rate": rate(captures(d), d.get("starts", 0)),

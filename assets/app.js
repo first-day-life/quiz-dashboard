@@ -3,7 +3,7 @@
   "use strict";
   const FILES = ["meta", "overview", "funnel", "branch_check", "breakdown", "answers"];
   const $ = (id) => document.getElementById(id);
-  const state = { data: null, audience: "All", dim: "device", charts: [] };
+  const state = { data: null, audience: "All", dim: "device", capView: "rate", charts: [], capChart: null };
 
   // ---------- formatting
   const nf = new Intl.NumberFormat("en-US");
@@ -100,6 +100,7 @@
   // ---------- render
   function render() {
     state.charts.forEach((c) => c.destroy());
+    state.capChart = null;
     state.charts = [];
     const { meta, overview, funnel, branch_check, breakdown, answers } = state.data;
     const t = overview.totals;
@@ -168,51 +169,77 @@
     }));
   }
 
+  const CAP_VIEWS = [["rate", "Captures per start"], ["email", "Email opt-ins"]];
   function renderCapture(series, t) {
+    chips($("capture-filter"), CAP_VIEWS, state.capView, (v) => {
+      state.capView = v; renderCapture(series, t);
+      const b = $("capture-filter").querySelector(`[data-v="${CSS.escape(v)}"]`); b && b.focus();
+    });
+    if (state.capChart) { state.capChart.destroy(); state.charts = state.charts.filter((c) => c !== state.capChart); state.capChart = null; }
     const canvas = $("capture");
-    if (!series.length || series[0].captures === undefined) {   // bundle pulled before captures were added
-      $("capture-sub").textContent = "Captures (email + phone opt-ins) ÷ starts per day. This chart fills in after the next data pull.";
+    const email = state.capView === "email";
+    $("capture-h").textContent = email ? "Email opt-ins, day by day" : "Quiz captures per start, day by day";
+    const field = email ? "email_opt_ins" : "captures";
+    if (!series.length || series[0][field] === undefined) {   // bundle pulled before this field was added
+      $("capture-sub").textContent = "This chart fills in after the next data pull.";
       $("capture-table").innerHTML = "";
-      canvas.setAttribute("aria-label", "Daily captures per start: not in this data pull yet.");
+      canvas.setAttribute("aria-label", "Not in this data pull yet.");
       return;
     }
-    $("capture-sub").textContent = `Captures (email + phone opt-ins) ÷ starts per day. Days with no starts are left as gaps. Whole range: ${pct(t.capture_rate)} (${num(t.captures)} captures ÷ ${num(t.starts)} starts).`;
-    const valid = series.filter((d) => d.capture_rate != null);
-    canvas.setAttribute("aria-label", valid.length
-      ? `Daily captures per start. ${valid.length} days with starts; range ${pct(Math.min(...valid.map((d) => d.capture_rate)))} to ${pct(Math.max(...valid.map((d) => d.capture_rate)))}.`
-      : "Daily captures per start: no days with starts in this range.");
-    $("capture-table").innerHTML = table([
-      { h: "Day", f: (r) => esc(fmtDay(r.day)) },
-      { h: "Starts", n: 1, f: (r) => num(r.starts) },
-      { h: "Captures", n: 1, f: (r) => num(r.captures) },
-      { h: "Captures per start", n: 1, f: (r) => pct(r.capture_rate) },
-    ], series);
+    const grid = css("--grid"), ink = css("--text-secondary"), accent = css("--accent"), surf = css("--surface-1");
+    const x = { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkip: true } };
+    const labels = series.map((d) => fmtDay(d.day));
+    let cfg;
+    if (email) {
+      const best = series.reduce((m, d) => (d.email_opt_ins > m.email_opt_ins ? d : m), series[0]);
+      $("capture-sub").textContent = `People who submitted their email in the quiz, per day (whether or not they agreed to marketing). Whole range: ${num(t.email_opt_ins)} emails.`;
+      canvas.setAttribute("aria-label", `Bar chart of daily email opt-ins. ${num(t.email_opt_ins)} in total; most on ${fmtDay(best.day)} with ${num(best.email_opt_ins)}.`);
+      $("capture-table").innerHTML = table([
+        { h: "Day", f: (r) => esc(fmtDay(r.day)) },
+        { h: "Starts", n: 1, f: (r) => num(r.starts) },
+        { h: "Email opt-ins", n: 1, f: (r) => num(r.email_opt_ins) },
+      ], series);
+      cfg = {
+        type: "bar",
+        data: { labels, datasets: [{ label: "Email opt-ins", data: series.map((d) => d.email_opt_ins), backgroundColor: accent, borderRadius: 3, maxBarThickness: 28 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: {
+            label: (c) => { const d = series[c.dataIndex]; return `${num(d.email_opt_ins)} email${d.email_opt_ins === 1 ? "" : "s"}  (${num(d.starts)} starts)`; } } } },
+          scales: { x, y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { color: ink, precision: 0 } } },
+        },
+      };
+    } else {
+      $("capture-sub").textContent = `Captures (email + phone opt-ins) ÷ starts per day. Days with no starts are left as gaps. Whole range: ${pct(t.capture_rate)} (${num(t.captures)} captures ÷ ${num(t.starts)} starts).`;
+      const valid = series.filter((d) => d.capture_rate != null);
+      canvas.setAttribute("aria-label", valid.length
+        ? `Line chart of daily captures per start. ${valid.length} days with starts; range ${pct(Math.min(...valid.map((d) => d.capture_rate)))} to ${pct(Math.max(...valid.map((d) => d.capture_rate)))}.`
+        : "Daily captures per start: no days with starts in this range.");
+      $("capture-table").innerHTML = table([
+        { h: "Day", f: (r) => esc(fmtDay(r.day)) },
+        { h: "Starts", n: 1, f: (r) => num(r.starts) },
+        { h: "Captures", n: 1, f: (r) => num(r.captures) },
+        { h: "Captures per start", n: 1, f: (r) => pct(r.capture_rate) },
+      ], series);
+      cfg = {
+        type: "line",
+        data: { labels, datasets: [{ label: "Captures per start",
+          data: series.map((d) => (d.capture_rate == null ? null : d.capture_rate * 100)),
+          borderColor: accent, backgroundColor: accent, borderWidth: 2,
+          pointRadius: 4, pointHoverRadius: 6, pointBorderColor: surf, pointBorderWidth: 2, spanGaps: false, tension: 0 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { display: false }, tooltip: { callbacks: {
+            label: (c) => { const d = series[c.dataIndex];
+              return d.capture_rate == null ? "No starts" : `${pct(d.capture_rate)}  (${num(d.captures)} of ${num(d.starts)} starts)`; } } } },
+          scales: { x, y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { color: ink, callback: (v) => v + "%" } } },
+        },
+      };
+    }
     if (!window.Chart) return;
-    const accent = css("--accent"), grid = css("--grid"), ink = css("--text-secondary"), surf = css("--surface-1");
-    state.charts.push(new Chart(canvas, {
-      type: "line",
-      data: { labels: series.map((d) => fmtDay(d.day)), datasets: [{ label: "Captures per start",
-        data: series.map((d) => (d.capture_rate == null ? null : d.capture_rate * 100)),
-        borderColor: accent, backgroundColor: accent, borderWidth: 2,
-        pointRadius: 4, pointHoverRadius: 6, pointBorderColor: surf, pointBorderWidth: 2, spanGaps: false, tension: 0 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: {
-            label: (c) => {
-              const d = series[c.dataIndex];
-              return d.capture_rate == null ? "No starts" : `${pct(d.capture_rate)}  (${num(d.captures)} of ${num(d.starts)} starts)`;
-            } } },
-        },
-        scales: {
-          x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkip: true } },
-          y: { beginAtZero: true, grid: { color: grid }, border: { display: false },
-               ticks: { color: ink, callback: (v) => v + "%" } },
-        },
-      },
-    }));
+    state.capChart = new Chart(canvas, cfg);
+    state.charts.push(state.capChart);
   }
 
   function renderTiles(t) {
